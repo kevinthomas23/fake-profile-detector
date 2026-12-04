@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en"><head><title>Delete analysis · Fake Profile Detector</title>{% include 'detector/_head.html' %}</head>
+<body><div class="app">
+  <header class="header">
+    <a class="brand" href="{% url 'index' %}"><div class="logo-box"><i data-lucide="shield-check"></i></div>
+      <div><h1>Fake Profile Detector</h1><p>AI-assisted profile authenticity check</p></div></a>
+    <div class="nav">{% include 'detector/_nav.html' %}</div>
+  </header>
+  {% include 'detector/_messages.html' %}
+  <div class="card auth-card">
+    <h2>Delete this analysis?</h2>
+    <p class="sub">@{{ a.username }} (score {{ a.score }}/100) will be permanently removed.</p>
+    <form method="post">{% csrf_token %}
+      <div class="btn-row">
+        <button type="submit" class="btn btn-danger"><i data-lucide="trash-2"></i> Yes, delete</button>
+        <a class="nav-btn nav-btn-ghost" href="{% url 'analysis_detail' a.pk %}">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div><script>lucide.createIcons()</script></body></html>

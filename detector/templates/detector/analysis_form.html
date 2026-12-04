@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en"><head><title>Analysis form · Fake Profile Detector</title>{% include 'detector/_head.html' %}</head>
+<body><div class="app">
+  <header class="header">
+    <a class="brand" href="{% url 'index' %}"><div class="logo-box"><i data-lucide="shield-check"></i></div>
+      <div><h1>Fake Profile Detector</h1><p>AI-assisted profile authenticity check</p></div></a>
+    <div class="nav">{% include 'detector/_nav.html' %}</div>
+  </header>
+  {% include 'detector/_messages.html' %}
+  <div class="card auth-card wide">
+    <h2>{% if mode == 'create' %}Add an analysis{% else %}Edit @{{ a.username }}{% endif %}</h2>
+    <p class="sub">The suspicion score is calculated automatically when you save.</p>
+    <form method="post" enctype="multipart/form-data" novalidate>{% csrf_token %}
+      {% for f in form %}
+        <label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
+        {% if f.help_text %}<p class="hint">{{ f.help_text }}</p>{% endif %}
+        {% if f.name == 'photo' %}<p class="error hidden" id="photoClientError"></p>
+        <img id="photoPreview" class="photo-thumb hidden" alt="Selected photo preview">{% endif %}
+        {% for e in f.errors %}<p class="error">{{ e }}</p>{% endfor %}
+      {% endfor %}
+      <div class="btn-row">
+        <button type="submit" class="btn"><i data-lucide="save"></i> {% if mode == 'create' %}Create{% else %}Save changes{% endif %}</button>
+        <a class="nav-btn nav-btn-ghost" href="{% if mode == 'edit' %}{% url 'analysis_detail' a.pk %}{% else %}{% url 'history' %}{% endif %}">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div><script>
+lucide.createIcons()
+// Instant client-side checks + preview (the server re-checks everything).
+;(function () {
+  var input = document.getElementById('photoInput'); if (!input) return
+  var err = document.getElementById('photoClientError'), prev = document.getElementById('photoPreview')
+  var OK = ['image/jpeg', 'image/png', 'image/webp'], MAX = 10 * 1024 * 1024
+  function fail(m) { err.textContent = m; err.classList.remove('hidden'); input.value = ''; prev.classList.add('hidden') }
+  input.addEventListener('change', function () {
+    err.classList.add('hidden'); prev.classList.add('hidden')
+    var f = input.files[0]; if (!f) return
+    if (OK.indexOf(f.type) === -1) return fail('Unsupported file type. Choose a JPG, PNG or WEBP image.')
+    if (f.size > MAX) return fail('Image is too large (' + (f.size / 1048576).toFixed(1) + ' MB). Maximum is 10 MB.')
+    prev.src = URL.createObjectURL(f); prev.classList.remove('hidden')
+  })
+})()
+</script></body></html>

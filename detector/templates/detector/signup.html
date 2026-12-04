@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en"><head><title>Sign up · Fake Profile Detector</title>{% include 'detector/_head.html' %}</head>
+<body><div class="app">
+  <header class="header">
+    <a class="brand" href="{% url 'index' %}"><div class="logo-box"><i data-lucide="shield-check"></i></div>
+      <div><h1>Fake Profile Detector</h1><p>AI-assisted profile authenticity check</p></div></a>
+    <div class="nav">{% include 'detector/_nav.html' %}</div>
+  </header>
+  <div class="card auth-card">
+    <h2>Create your account</h2><p class="sub">Save every analysis to your own history.</p>
+    <form method="post" novalidate>{% csrf_token %}
+      {% for field in form %}
+        <label>{{ field.label }}</label>{{ field }}
+        {% for e in field.errors %}<p class="error">{{ e }}</p>{% endfor %}
+      {% endfor %}
+      <p class="hint">Password: at least 8 characters, not only numbers, not too common.</p>
+      <button type="submit" class="btn"><i data-lucide="user-plus"></i> Sign up</button>
+    </form>
+    <p class="auth-alt">Already have an account? <a href="{% url 'login' %}">Sign in</a></p>
+  </div>
+</div><script>lucide.createIcons()</script></body></html>

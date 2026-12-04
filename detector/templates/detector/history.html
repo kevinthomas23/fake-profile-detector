@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en"><head><title>My history · Fake Profile Detector</title>{% include 'detector/_head.html' %}</head>
+<body><div class="app">
+  <header class="header">
+    <a class="brand" href="{% url 'index' %}"><div class="logo-box"><i data-lucide="shield-check"></i></div>
+      <div><h1>Fake Profile Detector</h1><p>AI-assisted profile authenticity check</p></div></a>
+    <div class="nav">{% include 'detector/_nav.html' %}</div>
+  </header>
+
+  {% include 'detector/_messages.html' %}
+  <div class="stat-row">
+    <div class="card stat"><span>Total analyses</span><strong>{{ total }}</strong></div>
+    <div class="card stat"><span>Likely fake</span><strong class="bad">{{ fake }}</strong></div>
+    <div class="card stat"><span>Look authentic</span><strong class="ok">{{ real }}</strong></div>
+    <div class="card stat"><span>Average score</span><strong>{{ avg }}</strong></div>
+  </div>
+
+  {% if total %}
+  <div class="card">
+    <h3>Recent scores</h3>
+    <div class="bar-chart">
+      {% for a in chart %}
+        <div class="bar-col" title="{{ a.username }}: {{ a.score }}/100">
+          <span class="bar-val">{{ a.score }}</span>
+          <div class="bar {% if a.is_fake %}bar-bad{% else %}bar-ok{% endif %}" style="height: {{ a.score }}%"></div>
+          <span class="bar-label">{{ a.username|truncatechars:8 }}</span>
+        </div>
+      {% endfor %}
+    </div>
+    <p class="hint">Red = suspicion score 60 or higher. Oldest on the left, newest on the right.</p>
+  </div>
+
+  <div class="card table-card">
+    <div class="row-between"><h3>All analyses</h3>
+      <div class="btn-row">
+        <a class="nav-btn" href="{% url 'analysis_create' %}">+ Add</a>
+        <a class="nav-btn nav-btn-ghost" href="{% url 'history_export' %}">Download CSV</a>
+      </div></div>
+    <form method="get" class="filter-row">
+      <input type="text" name="q" value="{{ q }}" placeholder="Search username, bio or notes">
+      <select name="verdict" aria-label="Verdict">
+        <option value="">All</option>
+        <option value="fake" {% if verdict == 'fake' %}selected{% endif %}>Likely fake</option>
+        <option value="real" {% if verdict == 'real' %}selected{% endif %}>Looks authentic</option>
+      </select>
+      <select name="sort" aria-label="Sort by">
+        {% for key, label in sorts %}<option value="{{ key }}" {% if sort == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      <select name="per_page" aria-label="Rows per page">
+        {% for n in per_page_choices %}<option value="{{ n }}" {% if per_page == n %}selected{% endif %}>{{ n }} / page</option>{% endfor %}
+      </select>
+      <button type="submit" class="nav-btn nav-btn-ghost">Apply</button>
+    </form>
+    <p class="hint page-summary">{% if paginator.count %}Showing <strong>{{ page.start_index }}&ndash;{{ page.end_index }}</strong> of <strong>{{ paginator.count }}</strong> result{{ paginator.count|pluralize }}{% else %}No results{% endif %} &middot; page {{ page.number }} of {{ paginator.num_pages }}</p>
+    <form method="post" action="{% url 'analysis_bulk_action' %}">{% csrf_token %}
+    <div class="table-wrap"><table>
+      <thead><tr><th></th><th>Username</th><th>Score</th><th>Followers</th><th>Following</th><th>Posts</th><th>Why</th><th>When</th><th>Actions</th></tr></thead>
+      <tbody>
+      {% for a in analyses %}
+        <tr><td><input type="checkbox" name="ids" value="{{ a.pk }}" class="row-check"></td>
+          <td><a href="{% url 'analysis_detail' a.pk %}">@{{ a.username }}</a>{% if a.photo %} <span class="photo-badge {% if a.photo_points > 0 %}pb-bad{% endif %}" title="Photo verified: {{ a.photo_points }} points">&#128247;</span>{% endif %}</td>
+          <td><span class="pill {% if a.is_fake %}pill-bad{% else %}pill-ok{% endif %}">{{ a.score }}/100</span></td>
+          <td>{{ a.followers }}</td><td>{{ a.following }}</td><td>{{ a.posts }}</td>
+          <td class="why">{{ a.reason_list|join:", "|default:"—" }}</td>
+          <td>{{ a.created_at|date:"d M Y, H:i" }}</td>
+          <td class="actions"><a href="{% url 'analysis_update' a.pk %}">Edit</a> · <a href="{% url 'analysis_delete' a.pk %}">Delete</a></td></tr>
+      {% empty %}
+        <tr><td colspan="9">No matches. <a href="{% url 'history' %}">Clear filters</a></td></tr>
+      {% endfor %}
+      </tbody></table></div>
+    <div class="btn-row">
+      <button type="submit" name="action" value="delete_selected" class="nav-btn nav-btn-ghost"
+              onclick="return confirm('Delete the selected analyses?')">Delete selected</button>
+      <button type="submit" name="action" value="rescore_all" class="nav-btn nav-btn-ghost">Re-score all</button>
+      <button type="submit" name="action" value="delete_all" class="nav-btn nav-btn-ghost"
+              onclick="return confirm('Delete ALL your analyses? This cannot be undone.')">Delete all</button>
+    </div>
+    </form>
+    {% if page.has_other_pages %}
+    <nav class="pagination" aria-label="Pagination">
+      {% if page.has_previous %}
+        <a href="?{{ qs }}page=1" title="First page">&laquo;</a>
+        <a href="?{{ qs }}page={{ page.previous_page_number }}" rel="prev">&lsaquo; Prev</a>
+      {% else %}<span class="disabled">&laquo;</span><span class="disabled">&lsaquo; Prev</span>{% endif %}
+      {% for n in page_numbers %}
+        {% if n == ellipsis %}<span class="gap">&hellip;</span>
+        {% elif n == page.number %}<span class="current" aria-current="page">{{ n }}</span>
+        {% else %}<a href="?{{ qs }}page={{ n }}">{{ n }}</a>{% endif %}
+      {% endfor %}
+      {% if page.has_next %}
+        <a href="?{{ qs }}page={{ page.next_page_number }}" rel="next">Next &rsaquo;</a>
+        <a href="?{{ qs }}page={{ paginator.num_pages }}" title="Last page">&raquo;</a>
+      {% else %}<span class="disabled">Next &rsaquo;</span><span class="disabled">&raquo;</span>{% endif %}
+    </nav>
+    {% endif %}
+  </div>
+  {% else %}
+  <div class="card empty"><h3>No analyses yet</h3><p class="sub">Analyze a profile and it will show up here.</p>
+    <a class="nav-btn" href="{% url 'index' %}">Analyze a profile</a></div>
+  {% endif %}
+</div><script>lucide.createIcons()</script></body></html>

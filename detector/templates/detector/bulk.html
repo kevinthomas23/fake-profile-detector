@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en"><head><title>Bulk analyze · Fake Profile Detector</title>{% include 'detector/_head.html' %}</head>
+<body><div class="app">
+  <header class="header">
+    <a class="brand" href="{% url 'index' %}"><div class="logo-box"><i data-lucide="shield-check"></i></div>
+      <div><h1>Fake Profile Detector</h1><p>AI-assisted profile authenticity check</p></div></a>
+    <div class="nav">{% include 'detector/_nav.html' %}</div>
+  </header>
+
+  <div class="card rise">
+    <h2>Bulk analyze</h2>
+    <p class="sub">Upload a CSV with the columns <code>username, bio, followers, following, posts</code> (bio is optional). Up to 500 rows.</p>
+    <label class="dropzone" id="drop">
+      <i data-lucide="upload-cloud"></i>
+      <strong id="dropText">Click to choose a CSV, or drag it here</strong>
+      <input type="file" id="file" accept=".csv,text/csv" hidden>
+    </label>
+    <div class="row-between" style="margin-top:14px">
+      <button type="button" class="nav-btn nav-btn-ghost" id="sampleBtn">Download sample CSV</button>
+      <button type="button" class="nav-btn" id="runBtn" disabled>Analyze file</button>
+    </div>
+    <p class="error" id="bulkError"></p>
+  </div>
+
+  <div id="out" class="hidden">
+    <div class="stat-row" style="margin-top:20px">
+      <div class="card stat"><span>Profiles analyzed</span><strong id="sTotal">0</strong></div>
+      <div class="card stat"><span>Likely fake</span><strong class="bad" id="sFake">0</strong></div>
+      <div class="card stat"><span>Look authentic</span><strong class="ok" id="sReal">0</strong></div>
+      <div class="card stat"><span>Skipped rows</span><strong id="sSkip">0</strong></div>
+    </div>
+    <div class="card table-card">
+      <div class="row-between"><h3>Results</h3><button type="button" class="nav-btn" id="dlBtn">Download results CSV</button></div>
+      <p class="hint" id="bulkNote"></p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Username</th><th>Score</th><th>Verdict</th><th>Why</th></tr></thead>
+        <tbody id="rows"></tbody></table></div>
+    </div>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id)
+const csrfToken = '{{ csrf_token }}'
+let results = []
+
+function setFile(f) {
+  $('file').files_ = f
+  $('dropText').textContent = f ? f.name : 'Click to choose a CSV, or drag it here'
+  $('runBtn').disabled = !f
+}
+$('file').addEventListener('change', e => setFile(e.target.files[0]))
+const drop = $('drop')
+;['dragover', 'dragenter'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over') }))
+;['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over') }))
+drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) setFile(f) })
+
+function download(name, text) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = name; a.click()
+  URL.revokeObjectURL(a.href)
+}
+const q = v => '"' + String(v).replace(/"/g, '""') + '"'
+const safe = v => /^[=+\-@]/.test(String(v)) ? "'" + v : v
+
+$('sampleBtn').addEventListener('click', () => download('sample_profiles.csv',
+  'username,bio,followers,following,posts\n' +
+  'user83920174,DM for crypto,3,900,0\n' +
+  'jane_doe,Photographer in Bengaluru,850,420,96\n' +
+  'promo_king99,"Earn money fast, click link",12,1500,2\n'))
+
+$('runBtn').addEventListener('click', async () => {
+  const f = $('file').files_ || $('file').files[0]
+  $('bulkError').textContent = ''
+  const fd = new FormData(); fd.append('file', f)
+  $('runBtn').disabled = true; $('runBtn').textContent = 'Analyzing...'
+  try {
+    const r = await fetch("{% url 'bulk_api' %}", { method: 'POST', body: fd, headers: { 'X-CSRFToken': csrfToken } })
+    const data = await r.json()
+    if (!r.ok) { $('bulkError').textContent = data.error || 'Something went wrong'; return }
+    results = data.results
+    $('sTotal').textContent = results.length
+    const fake = results.filter(x => x.score >= 60).length
+    $('sFake').textContent = fake; $('sReal').textContent = results.length - fake; $('sSkip').textContent = data.skipped
+    $('bulkNote').textContent = (data.truncated ? 'Only the first 500 rows were analyzed. ' : '') +
+      (data.saved ? data.saved + ' results saved to your history.' : 'Sign in to save results to your history.')
+    const body = $('rows'); body.innerHTML = ''
+    results.forEach(x => {
+      const tr = document.createElement('tr')
+      const cells = ['@' + x.username, null, x.verdict, x.reasons.join(', ') || '\u2014']
+      cells.forEach((c, i) => {
+        const td = document.createElement('td')
+        if (i === 1) { const s = document.createElement('span'); s.className = 'pill ' + (x.score >= 60 ? 'pill-bad' : 'pill-ok'); s.textContent = x.score + '/100'; td.appendChild(s) }
+        else td.textContent = c
+        if (i === 3) td.className = 'why'
+        tr.appendChild(td)
+      })
+      body.appendChild(tr)
+    })
+    $('out').classList.remove('hidden')
+  } catch { $('bulkError').textContent = 'Could not reach the server.' }
+  finally { $('runBtn').disabled = false; $('runBtn').textContent = 'Analyze file' }
+})
+
+$('dlBtn').addEventListener('click', () => download('results.csv',
+  'username,score,verdict,reasons\n' + results.map(x =>
+    [q(safe(x.username)), x.score, q(x.verdict), q(safe(x.reasons.join('; ')))].join(',')).join('\n')))
+lucide.createIcons()
+</script></body></html>

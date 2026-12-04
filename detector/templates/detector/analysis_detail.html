@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en"><head><title>Analysis · Fake Profile Detector</title>{% include 'detector/_head.html' %}</head>
+<body><div class="app">
+  <header class="header">
+    <a class="brand" href="{% url 'index' %}"><div class="logo-box"><i data-lucide="shield-check"></i></div>
+      <div><h1>Fake Profile Detector</h1><p>AI-assisted profile authenticity check</p></div></a>
+    <div class="nav">{% include 'detector/_nav.html' %}</div>
+  </header>
+  {% include 'detector/_messages.html' %}
+  <div class="card auth-card wide">
+    <div class="row-between"><h2>@{{ a.username }}</h2>
+      <span class="pill {% if a.is_fake %}pill-bad{% else %}pill-ok{% endif %}">{{ a.score }}/100</span></div>
+    <p class="sub">{% if a.is_fake %}Likely fake{% else %}Looks authentic{% endif %} · analyzed {{ a.created_at|date:"d M Y, H:i" }} · last updated {{ a.updated_at|date:"d M Y, H:i" }}</p>
+    <div class="stat-row">
+      <div class="card stat"><span>Followers</span><strong>{{ a.followers }}</strong></div>
+      <div class="card stat"><span>Following</span><strong>{{ a.following }}</strong></div>
+      <div class="card stat"><span>Posts</span><strong>{{ a.posts }}</strong></div>
+    </div>
+    <label>Bio</label><p>{{ a.bio|default:"—" }}</p>
+    <label>Why this score</label>
+    {% if a.reason_list %}<ul class="reason-list">{% for r in a.reason_list %}<li>{{ r }}</li>{% endfor %}</ul>{% else %}<p>No warning signs found.</p>{% endif %}
+    <label>Photo verification</label>
+    {% if a.photo %}
+    <div class="photo-card">
+      <img src="{% url 'analysis_photo' a.pk %}" alt="Verification photo for @{{ a.username }}" class="photo-thumb">
+      <div class="photo-body">
+        <p class="photo-verdict {% if a.photo_points > 0 %}v-bad{% elif a.photo_points < 0 %}v-ok{% else %}v-info{% endif %}">
+          {% if a.photo_points >= 25 %}Suspicious photo{% elif a.photo_points > 0 %}Some warning signs{% elif a.photo_points < 0 %}Photo looks genuine{% else %}Nothing unusual{% endif %}
+          <span class="pill {% if a.photo_points > 0 %}pill-bad{% else %}pill-ok{% endif %}">{% if a.photo_points > 0 %}+{% endif %}{{ a.photo_points }} to score</span></p>
+        <ul class="finding-list">
+          {% for f in a.photo_finding_list %}
+          <li class="finding finding-{{ f.level }}"><strong>{{ f.label }}</strong>
+            <span class="f-pts">{% if f.points > 0 %}+{% endif %}{% if f.points %}{{ f.points }}{% endif %}</span>
+            {% if f.detail %}<small>{{ f.detail }}</small>{% endif %}</li>
+          {% endfor %}
+        </ul>
+        <p class="hint">Automatic checks only look for re-used photos and file metadata. They can't prove a photo is real or fake.</p>
+      </div>
+    </div>
+    {% else %}<p>No photo uploaded. <a href="{% url 'analysis_update' a.pk %}">Edit</a> this analysis to add one for verification.</p>{% endif %}
+    {% if a.notes %}<label>Notes</label><p>{{ a.notes|linebreaksbr }}</p>{% endif %}
+    <div class="btn-row">
+      <a class="btn" href="{% url 'analysis_update' a.pk %}"><i data-lucide="pencil"></i> Edit</a>
+      <a class="nav-btn nav-btn-ghost" href="{% url 'analysis_delete' a.pk %}">Delete</a>
+      <a class="nav-btn nav-btn-ghost" href="{% url 'history' %}">Back to history</a>
+    </div>
+  </div>
+</div><script>lucide.createIcons()</script></body></html>

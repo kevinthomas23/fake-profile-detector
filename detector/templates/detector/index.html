@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>Fake Profile Detector</title>
+{% include 'detector/_head.html' %}
+<script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+</head>
+<body>
+<div class="app">
+  <header class="header">
+    <a class="brand" href="{% url 'index' %}">
+      <div class="logo-box"><i data-lucide="shield-check"></i></div>
+      <div><h1>Fake Profile Detector</h1><p>AI-assisted profile authenticity check</p></div>
+    </a>
+    <div class="nav">{% include 'detector/_nav.html' %}</div>
+  </header>
+
+  <main class="main">
+    <section class="card form-card rise">
+      <h2>Analyze a profile</h2>
+      <p class="sub">Type the account details. The score updates live as you type.</p>
+
+      <div class="examples">
+        <span>Try an example:</span>
+        <button type="button" class="chip" data-example="fake">&#9888; Suspicious</button>
+        <button type="button" class="chip" data-example="real">&#10003; Normal</button>
+        <button type="button" class="chip" data-example="clear">Clear</button>
+      </div>
+
+      <form id="profileForm" novalidate>
+        <label>Username</label>
+        <div class="input-group"><i data-lucide="at-sign"></i>
+          <input type="text" id="username" placeholder="username" autocomplete="off"></div>
+        <p class="error" id="usernameError"></p>
+
+        <label for="photoFile"><i data-lucide="camera"></i> Profile photo <span class="opt">(optional) &middot; verified for fake signs</span></label>
+        <input type="file" id="photoFile" accept="image/jpeg,image/png,image/webp">
+        <p class="error" id="photoError"></p>
+        <div id="photoBox" class="photo-box hidden">
+          <img id="photoImg" class="photo-thumb" alt="Selected profile photo">
+          <div class="photo-body">
+            <p id="photoVerdict" class="photo-verdict"></p>
+            <ul id="photoFindings" class="finding-list"></ul>
+            <p class="hint">{% if user.is_authenticated %}The photo is saved with the analysis when you press Analyze Profile.{% else %}Nothing is stored. Sign in to save photos and to compare them with photos analyzed before.{% endif %}</p>
+            <button type="button" id="photoClear" class="nav-btn nav-btn-ghost">Remove photo</button>
+          </div>
+        </div>
+
+        <label>Bio</label>
+        <div class="input-group"><i data-lucide="align-left"></i>
+          <textarea id="bio" rows="4" placeholder="Paste the profile's biography..."></textarea></div>
+
+        <div class="stats-grid">
+          <div><label><i data-lucide="users"></i> Followers</label>
+            <input type="number" id="followers" placeholder="0" min="0"><p class="error" id="followersError"></p></div>
+          <div><label><i data-lucide="user-plus"></i> Following</label>
+            <input type="number" id="following" placeholder="0" min="0"><p class="error" id="followingError"></p></div>
+          <div><label><i data-lucide="grid-3x3"></i> Posts</label>
+            <input type="number" id="posts" placeholder="0" min="0"><p class="error" id="postsError"></p></div>
+        </div>
+
+        <button type="submit" id="submitBtn"><i data-lucide="scan-search"></i>
+          <span id="btnText">Analyze Profile</span></button>
+      </form>
+
+      <div id="resultCard" class="result-card hidden">
+        <div class="result-top">
+          <div class="gauge-wrap">
+            <svg viewBox="0 0 120 120" class="gauge" aria-hidden="true">
+              <circle class="g-track" cx="60" cy="60" r="52"/>
+              <circle id="gFill" class="g-fill" cx="60" cy="60" r="52" transform="rotate(-90 60 60)"/>
+            </svg>
+            <div class="g-num"><span id="gNum">0</span><small>/100</small></div>
+          </div>
+          <div class="result-text">
+            <p id="resultTitle" class="result-title"></p>
+            <p id="resultScore" class="result-score"></p>
+            <p id="savedNote" class="saved-note"></p>
+          </div>
+        </div>
+        <h4 class="factors-title">Score breakdown</h4>
+        <ul id="factorList" class="factor-list"></ul>
+
+        <div class="ai-box">
+          <button type="button" id="aiBtn" class="ai-btn">&#10024; Ask Gemini AI for a second opinion</button>
+          <div id="aiOut" class="ai-out hidden" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="side-pane">
+      <div class="card rise d1">
+        <div class="status-row"><span class="dot"></span> System ready</div>
+        <p class="sub">Detection engine is online and ready to analyze submissions.</p>
+      </div>
+      <div class="card rise d2">
+        <h3>How it works</h3>
+        <div class="step"><span class="stepno">1</span><div><h4>Enter details</h4><p>Username, bio, account stats and (optionally) the profile photo.</p></div></div>
+        <div class="step"><span class="stepno">2</span><div><h4>Live analysis</h4><p>Checks patterns common to fake accounts as you type.</p></div></div>
+        <div class="step"><span class="stepno">3</span><div><h4>See the why</h4><p>Score, verdict and a breakdown of every signal.</p></div></div>
+      </div>
+      <div class="card rise d3 promo">
+        <h3>Have many profiles?</h3>
+        <p class="sub">Upload a CSV and score up to 500 accounts at once.</p>
+        <a class="nav-btn" href="{% url 'bulk' %}">Bulk analyze</a>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<script>
+const API_URL = "{% url 'analyze' %}"
+const AI_URL = "{% url 'ai_check' %}"
+const VERIFY_URL = "{% url 'verify_photo' %}"
+const csrfToken = '{{ csrf_token }}'
+const IS_AUTH = {% if user.is_authenticated %}true{% else %}false{% endif %}
+const $ = id => document.getElementById(id)
+const CIRC = 2 * Math.PI * 52
+const card = $('resultCard'), gFill = $('gFill')
+gFill.style.strokeDasharray = CIRC
+gFill.style.strokeDashoffset = CIRC
+let shown = 0, liveTimer, liveSeq = 0
+
+const EXAMPLES = {
+  fake: { username: 'user83920174', bio: 'DM for crypto & forex signals! bit.ly/win', followers: 3, following: 900, posts: 0 },
+  real: { username: 'jane_doe', bio: 'Photographer. Coffee lover. Based in Bengaluru.', followers: 850, following: 420, posts: 96 },
+  clear: { username: '', bio: '', followers: '', following: '', posts: '' },
+}
+
+function countTo(to) {
+  const from = shown, start = performance.now(), ms = 800
+  function tick(t) {
+    const k = Math.min((t - start) / ms, 1), e = 1 - Math.pow(1 - k, 3)
+    $('gNum').textContent = Math.round(from + (to - from) * e)
+    if (k < 1) requestAnimationFrame(tick)
+  }
+  requestAnimationFrame(tick)
+  shown = to
+}
+
+function level(score) {
+  if (score >= 60) return { cls: 'result-fake', title: 'Likely fake profile' }
+  if (score >= 30) return { cls: 'result-warn', title: 'Some warning signs' }
+  return { cls: 'result-real', title: 'Looks authentic' }
+}
+
+function render({ score, factors = [], saved = false, url = null }, mode) {
+  $('aiOut').classList.add('hidden')
+  const lv = level(score)
+  card.className = 'result-card ' + lv.cls
+  $('resultTitle').textContent = lv.title
+  $('resultScore').textContent = `Suspicion score: ${score}/100`
+  gFill.style.strokeDashoffset = CIRC * (1 - score / 100)
+  countTo(score)
+
+  const list = $('factorList')
+  list.innerHTML = ''
+  if (!factors.length) {
+    const li = document.createElement('li'); li.className = 'factor none'
+    li.textContent = 'No suspicious signals found'; list.appendChild(li)
+  }
+  factors.forEach((f, i) => {
+    const li = document.createElement('li'); li.className = 'factor'
+    li.style.animationDelay = (i * 70) + 'ms'
+    const label = document.createElement('span'); label.className = 'f-label'; label.textContent = f.label
+    if (f.points < 0) li.classList.add('neg')
+    const pts = document.createElement('span'); pts.className = 'f-pts'; pts.textContent = (f.points > 0 ? '+' : '') + f.points
+    const bar = document.createElement('div'); bar.className = 'f-bar'
+    const fill = document.createElement('i'); fill.style.width = Math.min(Math.abs(f.points) / 25 * 100, 100) + '%'
+    bar.appendChild(fill)
+    li.append(label, pts, bar); list.appendChild(li)
+  })
+
+  $('savedNote').textContent = mode === 'live'
+    ? 'Live preview \u2014 press Analyze Profile' + (IS_AUTH ? ' to save it' : '')
+    : saved ? '\u2713 Saved to your history'
+    : IS_AUTH ? '' : 'Sign in to save results to your history'
+  if (saved && url) {
+    const a = document.createElement('a'); a.href = url; a.textContent = ' View saved analysis'
+    $('savedNote').appendChild(a)
+  }
+}
+
+function showNoBackend() {
+  card.className = 'result-card result-info'
+  $('resultTitle').textContent = 'Could not reach the server'
+  $('resultScore').textContent = 'Make sure python manage.py runserver is running.'
+  $('savedNote').textContent = ''
+  $('factorList').innerHTML = ''
+  gFill.style.strokeDashoffset = CIRC; countTo(0)
+}
+
+function validate() {
+  const fields = { username: $('username').value.trim(), followers: $('followers').value,
+    following: $('following').value, posts: $('posts').value }
+  const bio = $('bio').value.trim()
+  const rules = {
+    username: v => !v ? 'Required' : v.length < 3 ? 'Too short' : '',
+    followers: v => v === '' ? 'Required' : +v < 0 ? 'Cannot be negative' : '',
+    following: v => v === '' ? 'Required' : +v < 0 ? 'Cannot be negative' : '',
+    posts: v => v === '' ? 'Required' : +v < 0 ? 'Cannot be negative' : ''
+  }
+  let valid = true
+  for (const key in rules) {
+    const msg = rules[key](fields[key])
+    $(key + 'Error').textContent = msg
+    if (msg) valid = false
+  }
+  return { valid, ...fields, bio }
+}
+
+const post = payload => axios.post(API_URL, payload, { headers: { 'X-CSRFToken': csrfToken } })
+
+$('profileForm').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  const { valid, username, bio, followers, following, posts } = validate()
+  if (!valid) return
+  clearTimeout(liveTimer); liveSeq++
+  $('submitBtn').disabled = true
+  $('btnText').textContent = 'Analyzing...'
+  const file = $('photoFile').files[0]
+  let payload = { username, bio, followers: +followers, following: +following, posts: +posts }
+  if (file) {                                   // photo chosen: send as a form so the file goes along
+    payload = new FormData()
+    Object.entries({ username, bio, followers, following, posts }).forEach(([k, v]) => payload.append(k, v))
+    payload.append('photo', file)
+  }
+  try {
+    const { data } = await post(payload)
+    photoSeq++; if (data.photo) photoResult = data.photo, showPhoto(data.photo)
+    render(data, 'submit')
+  } catch (err) {
+    if (file && err.response && err.response.status === 400 && err.response.data.error) {
+      $('photoError').textContent = err.response.data.error
+    } else showNoBackend()
+  }
+  finally { $('submitBtn').disabled = false; $('btnText').textContent = 'Analyze Profile' }
+})
+
+async function livePreview() {
+  const u = $('username').value.trim(), f = $('followers').value,
+        g = $('following').value, p = $('posts').value
+  if (u.length < 3 || f === '' || g === '' || p === '' || +f < 0 || +g < 0 || +p < 0) return
+  const seq = ++liveSeq
+  try {
+    const { data } = await post({ username: u, bio: $('bio').value.trim(), followers: +f, following: +g, posts: +p, preview: true })
+    if (seq === liveSeq) render(withPhoto(data), 'live')
+  } catch {}
+}
+function schedulePreview() { clearTimeout(liveTimer); liveTimer = setTimeout(livePreview, 450) }
+;['username', 'bio', 'followers', 'following', 'posts'].forEach(id => $(id).addEventListener('input', schedulePreview))
+
+// ---- Photo verification ----
+const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'], PHOTO_MAX = 10 * 1024 * 1024
+let photoResult = null, photoSeq = 0, photoTimer, photoUrl = null
+const clamp = n => Math.max(0, Math.min(100, n))
+
+// Live preview sends only text; add the already-verified photo points on top of the server's score.
+function withPhoto(data) {
+  if (!photoResult) return data
+  const extra = photoResult.findings.filter(f => f.points).map(f => ({ label: 'Photo: ' + f.label, points: f.points }))
+  return { ...data, score: clamp(data.score + photoResult.points), factors: [...(data.factors || []), ...extra] }
+}
+
+function showPhoto(r) {
+  const v = $('photoVerdict'), pts = r.points
+  v.className = 'photo-verdict ' + (pts > 0 ? 'v-bad' : pts < 0 ? 'v-ok' : 'v-info')
+  v.replaceChildren(el('span', '', pts >= 25 ? 'Suspicious photo' : pts > 0 ? 'Some warning signs' : pts < 0 ? 'Photo looks genuine' : 'Nothing unusual'),
+                    el('span', 'pill ' + (pts > 0 ? 'pill-bad' : 'pill-ok'), (pts > 0 ? '+' : '') + pts + ' to score'))
+  const ul = $('photoFindings'); ul.replaceChildren()
+  r.findings.forEach(f => {
+    const li = el('li', 'finding finding-' + f.level)
+    li.append(el('strong', '', f.label), el('span', 'f-pts', f.points ? (f.points > 0 ? '+' : '') + f.points : ''))
+    if (f.detail) li.appendChild(el('small', '', f.detail))
+    ul.appendChild(li)
+  })
+}
+
+function clearPhoto() {
+  $('photoFile').value = ''; photoResult = null; photoSeq++; clearTimeout(photoTimer)
+  $('photoError').textContent = ''; $('photoBox').classList.add('hidden')
+  if (photoUrl) { URL.revokeObjectURL(photoUrl); photoUrl = null }
+  if (!card.classList.contains('hidden')) livePreview()
+}
+
+async function verifyPhoto() {
+  const f = $('photoFile').files[0]; if (!f) return
+  const seq = ++photoSeq
+  $('photoVerdict').className = 'photo-verdict v-info'
+  $('photoVerdict').replaceChildren(el('span', '', 'Checking photo...'))
+  const fd = new FormData(); fd.append('photo', f); fd.append('username', $('username').value.trim())
+  try {
+    const { data } = await axios.post(VERIFY_URL, fd, { headers: { 'X-CSRFToken': csrfToken } })
+    if (seq !== photoSeq) return
+    photoResult = data; showPhoto(data); livePreview()
+  } catch (err) {
+    if (seq !== photoSeq) return
+    const msg = err.response && err.response.data && err.response.data.error
+    clearPhoto(); $('photoError').textContent = msg || 'Could not check the photo. Is the server running?'
+  }
+}
+
+$('photoFile').addEventListener('change', () => {
+  const f = $('photoFile').files[0]
+  $('photoError').textContent = ''
+  if (!f) return clearPhoto()
+  if (!PHOTO_TYPES.includes(f.type)) { clearPhoto(); $('photoError').textContent = 'Unsupported file type. Choose a JPG, PNG or WEBP image.'; return }
+  if (f.size > PHOTO_MAX) { clearPhoto(); $('photoError').textContent = 'Image is too large (' + (f.size / 1048576).toFixed(1) + ' MB). Maximum is 10 MB.'; return }
+  if (photoUrl) URL.revokeObjectURL(photoUrl)
+  photoUrl = URL.createObjectURL(f); $('photoImg').src = photoUrl
+  $('photoBox').classList.remove('hidden')
+  verifyPhoto()
+})
+$('photoClear').addEventListener('click', clearPhoto)
+// The duplicate check depends on the username, so re-check (shortly after typing stops) when it changes.
+$('username').addEventListener('input', () => { if ($('photoFile').files[0]) { clearTimeout(photoTimer); photoTimer = setTimeout(verifyPhoto, 900) } })
+
+document.querySelectorAll('[data-example]').forEach(b => b.addEventListener('click', () => {
+  const ex = EXAMPLES[b.dataset.example]
+  for (const k in ex) $(k).value = ex[k]
+  ;['username', 'followers', 'following', 'posts'].forEach(k => $(k + 'Error').textContent = '')
+  if (b.dataset.example === 'clear') { clearPhoto(); card.classList.add('hidden'); liveSeq++; shown = 0; gFill.style.strokeDashoffset = CIRC }
+  else { card.classList.remove('hidden'); livePreview() }
+}))
+
+// ---- Gemini AI second opinion ----
+const VERDICT_TEXT = { fake: 'Likely fake', suspicious: 'Suspicious', authentic: 'Looks authentic' }
+function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n }
+function flagList(title, items, cls) {
+  if (!items.length) return null
+  const box = el('div', 'ai-flags ' + cls); box.appendChild(el('h5', '', title))
+  const ul = el('ul'); items.forEach(i => ul.appendChild(el('li', '', i))); box.appendChild(ul); return box
+}
+function aiMessage(text, isError) {
+  const out = $('aiOut'); out.className = 'ai-out' + (isError ? ' ai-error' : ''); out.replaceChildren(el('p', '', text))
+}
+$('aiBtn').addEventListener('click', async () => {
+  const { valid, username, bio, followers, following, posts } = validate()
+  if (!valid) { aiMessage('Fill in the username and the three numbers first.', true); return }
+  const btn = $('aiBtn'); btn.disabled = true; btn.textContent = 'Gemini is thinking...'
+  aiMessage('Asking Gemini to review this profile...', false)
+  try {
+    const { data } = await axios.post(AI_URL, { username, bio, followers: +followers, following: +following, posts: +posts },
+      { headers: { 'X-CSRFToken': csrfToken } })
+    const out = $('aiOut'); out.className = 'ai-out ai-' + data.verdict; out.replaceChildren()
+    const head = el('div', 'ai-head')
+    head.append(el('span', 'ai-verdict', 'Gemini says: ' + (VERDICT_TEXT[data.verdict] || data.verdict)),
+                el('span', 'ai-conf', data.confidence + '% confident'))
+    out.append(head, el('p', 'ai-summary', data.summary))
+    const r = flagList('Red flags', data.red_flags, 'red'), g = flagList('Green flags', data.green_flags, 'green')
+    if (r) out.appendChild(r); if (g) out.appendChild(g)
+    out.appendChild(el('p', 'ai-disclaimer', 'AI opinion based only on the details above. It can be wrong, so use it as a second opinion, not proof.'))
+  } catch (err) {
+    const d = err.response && err.response.data
+    if (d && d.code === 'not_configured')
+      aiMessage('Gemini is not set up yet. Create a file named .env next to manage.py containing GEMINI_API_KEY=your_key (free key at aistudio.google.com/apikey), then restart the server.', true)
+    else aiMessage((d && d.error) || 'Could not reach the server.', true)
+  } finally { btn.disabled = false; btn.innerHTML = '&#10024; Ask Gemini AI for a second opinion' }
+})
+
+lucide.createIcons()
+</script>
+</body>
+</html>

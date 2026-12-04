@@ -1,0 +1,3 @@
+{% if messages %}{% for m in messages %}
+<div class="flash flash-{{ m.tags }}">{{ m }}</div>
+{% endfor %}{% endif %}
